@@ -1,6 +1,6 @@
 # ADR-0016: HornDB is consumed as an embeddable reasoning view over an external system-of-record
 
-**Status:** Proposed
+**Status:** Proposed. Its exclusion of the system-of-record role is superseded by ADR-0023.
 
 **Date:** 2026-06-27
 
@@ -30,5 +30,5 @@ Explicitly **not** asked of HornDB: durability, git-like branches/tags, transact
 
 - Hydration is always `touched-graphs + spine` (TBox + identity graph), because named graphs are a provenance unit, not a reasoning-locality boundary. The spine is the closure subset HornDB already materializes.
 - Capabilities 2 and 4 (pluggable hydration, named-graph delta export) are new SPEC/TASKS work; 1 and 3 extend in-flight surfaces.
-- No conflict with ADR-0001 non-goals: the versioned-store role is declined by design, not deferred.
+- No conflict with ADR-0001 non-goals: the versioned-store role is declined by design, not deferred. (Superseded by ADR-0023: HornDB can also be a system of record.)
 - RDF 1.2 stays optional upstream (claims are n-ary nodes in RDF 1.1); consistent with ADR-0014, HornDB's RDF 1.2 readiness is a bonus, not a requirement the SoR depends on.
