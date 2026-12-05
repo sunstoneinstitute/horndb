@@ -40,13 +40,14 @@ mark the superseded record's **Status** as `Superseded by ADR-NNNN`.
 | [0013](0013-provenance-correctability-hard-requirement.md) | Provenance / correctability as a hard requirement | SPEC-00, SPEC-04, SPEC-07 |
 | [0014](0014-track-rdf12-not-rdf-star.md) | Track W3C RDF 1.2 (not RDF-star), gated behind config | SPEC-00, SPEC-07 |
 | [0015](0015-vendor-graphblas-static-submodule.md) | ~~Vendor SuiteSparse:GraphBLAS as a static git submodule~~ (superseded by 0019) | SPEC-05 |
-| [0016](0016-embeddable-reasoning-view-for-external-sor.md) | Consumed as an embeddable reasoning view over an external system-of-record | SPEC-02, SPEC-06, SPEC-10 |
+| [0016](0016-embeddable-reasoning-view-for-external-sor.md) | Consumed as an embeddable reasoning view over an external system-of-record (system-of-record exclusion superseded by 0023) | SPEC-02, SPEC-06, SPEC-10 |
 | [0017](0017-exactmatch-is-crosswalk-not-identity.md) | `skos:exactMatch` is a crosswalk edge, not OWL identity | SPEC-11 (forthcoming) |
 | [0018](0018-single-typed-wal-storage-commit-clock.md) | One typed WAL (Input / BaseBatch / TickCommit records, two replay roles); the storage commit version is the engine's logical clock | SPEC-24, SPEC-25 |
 | [0019](0019-vendor-graphblas-trimmed-source-subset.md) | Vendor a trimmed SuiteSparse:GraphBLAS source subset, not a submodule | SPEC-05, SPEC-13 |
 | [0020](0020-runtime-rule-ir-for-backward-chaining.md) | **Proposed:** a runtime rule IR for backward chaining, emitted from `rules.toml` (narrows 0004, realizes 0005) | SPEC-03, SPEC-04, SPEC-07, SPEC-23 |
 | [0021](0021-runtime-filters-in-the-wcoj-join-plan.md) | **Proposed:** runtime filters live in the WCOJ join plan (`JoinSpec::HashJoin`), switched through a reserved `PassId` (narrows SPEC-23 §5.6, §7.2) | SPEC-03, SPEC-23 |
 | [0022](0022-sparql-entailment-regimes-claimed.md) | **Proposed:** which SPARQL entailment regimes HornDB claims — and how a declined regime is reported without inflating the conformance headline (bears on SPEC-07 AC2) | SPEC-01, SPEC-04, SPEC-07 |
+| [0023](0023-horndb-can-be-a-system-of-record.md) | HornDB can be a system of record, alongside the reasoning-view role | SPEC-25 |
 
 ## Adding a new ADR
 
