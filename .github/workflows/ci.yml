@@ -66,6 +66,16 @@ jobs:
             exit 0
           fi
 
+          # Dependabot PRs get a full build. GitHub runs them with a read-only
+          # token and no secrets, so building them is safe, and a bump that
+          # breaks the build (e.g. one needing a newer rustc than
+          # rust-toolchain.toml pins) fails here instead of only in the queue.
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
+            echo "PR is from Dependabot — building."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           # Docs-only skip: if every changed file is markdown or under docs/,
           # there is nothing for the build jobs to verify. On an API failure
           # CHANGED comes back empty and we fall through to the trust checks —
