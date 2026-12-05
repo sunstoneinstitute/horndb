@@ -151,15 +151,10 @@ pub(crate) fn detect() -> Option<CpuKey> {
 
 #[cfg(target_arch = "x86_64")]
 fn detect_uncached() -> Option<CpuKey> {
-    // Safety: `__cpuid` is always available on x86_64 (CPUID has been baseline
-    // since the mid-90s); it reads no memory and has no preconditions.
-    let (vendor, eax) = unsafe {
-        use std::arch::x86_64::__cpuid;
-        let leaf0 = __cpuid(0);
-        let vendor = decode_vendor(leaf0.ebx, leaf0.edx, leaf0.ecx);
-        let leaf1 = __cpuid(1);
-        (vendor, leaf1.eax)
-    };
+    use std::arch::x86_64::__cpuid;
+    let leaf0 = __cpuid(0);
+    let vendor = decode_vendor(leaf0.ebx, leaf0.edx, leaf0.ecx);
+    let eax = __cpuid(1).eax;
     let (family, model) = decode_family_model(eax);
     Some(CpuKey {
         vendor,
@@ -220,8 +215,7 @@ fn parse_brand_bytes(bytes: &[u8]) -> String {
 #[cfg(target_arch = "x86_64")]
 fn brand_string() -> Option<String> {
     use std::arch::x86_64::__cpuid;
-    // Safety: CPUID is baseline on x86_64; these reads have no preconditions.
-    let max_ext = unsafe { __cpuid(0x8000_0000) }.eax;
+    let max_ext = __cpuid(0x8000_0000).eax;
     if max_ext < 0x8000_0004 {
         return None; // brand-string leaves unsupported (vanishingly rare)
     }
@@ -230,7 +224,7 @@ fn brand_string() -> Option<String> {
         .iter()
         .enumerate()
     {
-        let r = unsafe { __cpuid(*leaf) };
+        let r = __cpuid(*leaf);
         let off = i * 16;
         bytes[off..off + 4].copy_from_slice(&r.eax.to_le_bytes());
         bytes[off + 4..off + 8].copy_from_slice(&r.ebx.to_le_bytes());

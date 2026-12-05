@@ -40,7 +40,7 @@ default-members = [
 # deliberately outside this workspace, so it keeps its own version.
 version = "0.6.0"
 edition = "2021"
-rust-version = "1.91"
+rust-version = "1.95"
 license = "Apache-2.0"
 repository = "https://github.com/sunstoneinstitute/horndb"
 authors = ["Sunstone Institute"]
@@ -123,7 +123,7 @@ tempfile = "3"
 arrow = { version = "60", default-features = false }
 roaring = "0.12"
 dashmap = "6"
-parking_lot = "0.12"
+parking_lot = "0.13"
 bytemuck = { version = "1", features = ["derive"] }
 spargebra = "0.4"
 regex = "1"
