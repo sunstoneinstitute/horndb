@@ -98,7 +98,7 @@ oxiri = "=0.2.11"
 oxrdfio = { version = "0.2", features = ["rdf-12"] }
 oxttl = { version = "0.2", features = ["rdf-12"] }
 sparesults = { version = "0.3", features = ["sparql-12"] }
-quick-xml = { version = "0.42", features = ["serialize"] }
+quick-xml = { version = "0.41", features = ["serialize"] }
 walkdir = "2"
 sha2 = "0.11"
 # SPARQL 1.1 §17.4.3 MD5/SHA1. `sha2` is on the `digest` 0.11 line while
@@ -123,7 +123,7 @@ tempfile = "3"
 arrow = { version = "60", default-features = false }
 roaring = "0.12"
 dashmap = "6"
-parking_lot = "0.13"
+parking_lot = "0.12"
 bytemuck = { version = "1", features = ["derive"] }
 spargebra = "0.4"
 regex = "1"
