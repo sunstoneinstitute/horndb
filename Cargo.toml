@@ -55,7 +55,7 @@ figment = { version = "0.10", features = ["toml", "env"] }
 # SPEC-26 S3 live config reload: `notify` watches the base config file's
 # directory and each `config.d` directory; `arc-swap` publishes the re-validated
 # `ServerConfig` atomically so request handlers take a cheap per-request snapshot.
-notify = "8"
+notify = "9"
 arc-swap = "1"
 prometheus-client = "0.25"
 # Advisory file locks (flock on unix). `horndb-storage` keeps two processes off
