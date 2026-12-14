@@ -99,7 +99,7 @@ oxrdfio = { version = "0.2", features = ["rdf-12"] }
 oxttl = { version = "0.2", features = ["rdf-12"] }
 sparesults = { version = "0.3", features = ["sparql-12"] }
 quick-xml = { version = "0.41", features = ["serialize"] }
-walkdir = "2"
+walkdir = "3"
 sha2 = "0.11"
 # SPARQL 1.1 §17.4.3 MD5/SHA1. `sha2` is on the `digest` 0.11 line while
 # `md-5`/`sha1` are still on 0.10; both `digest` versions are already in the
