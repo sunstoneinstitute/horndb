@@ -4,7 +4,9 @@
 Reads a changelog entry from stdin, bumps the single workspace version in the
 root ``Cargo.toml`` (under ``[workspace.package]`` — every member crate inherits
 it via ``version.workspace = true``), prepends the entry to ``CHANGELOG.md``,
-syncs ``Cargo.lock``, commits, and tags ``vX.Y.Z``.
+syncs ``Cargo.lock``, commits, and creates the SSH-signed annotated tag
+``vX.Y.Z``. ``release-artifacts.yml`` rejects tags not signed by a key in
+``.github/allowed_signers``.
 
 This is the only release path, driven by the ``/release`` command. Push the tag
 it creates by hand — a tag pushed by CI (with ``GITHUB_TOKEN``) does not start
@@ -151,7 +153,34 @@ def sync_cargo_lock() -> None:
         sys.exit(1)
 
 
-def git_commit_and_tag(version: str) -> None:
+def release_signing_key() -> Path:
+    """Return the caller's release key, or exit unless it is in .github/allowed_signers.
+
+    Each releaser sets their own key in their global git config:
+      git config --global sunstone.releaseSigningKey ~/.ssh/<release key>.pub
+    """
+    result = subprocess.run(
+        ["git", "config", "--type=path", "--get", "sunstone.releaseSigningKey"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    path = Path(result.stdout.strip()).expanduser()
+    if not result.stdout.strip() or not path.is_file():
+        sys.exit(
+            "Release tags must be signed with a release key. Set yours first:\n"
+            "  git config --global sunstone.releaseSigningKey ~/.ssh/<release key>.pub\n"
+            "The key must be listed in .github/allowed_signers on main."
+        )
+    key = " ".join(path.read_text().split()[:2])
+    allowed = (ROOT / ".github" / "allowed_signers").read_text()
+    if not any(key in line for line in allowed.splitlines() if not line.startswith("#")):
+        sys.exit(
+            f"sunstone.releaseSigningKey ({path}) is not in .github/allowed_signers,\n"
+            "so release-artifacts.yml would reject the tag."
+        )
+    return path
+
+
+def git_commit_and_tag(version: str, signing_key: Path) -> None:
     tag = f"v{version}"
     subprocess.run(
         ["git", "add", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"],
@@ -164,7 +193,13 @@ def git_commit_and_tag(version: str) -> None:
         check=True,
     )
     subprocess.run(
-        ["git", "tag", "-a", tag, "-m", f"Release {tag}"],
+        [
+            "git",
+            "-c", "gpg.format=ssh",
+            "-c", "gpg.ssh.program=ssh-keygen",
+            "-c", f"user.signingkey={signing_key}",
+            "tag", "-s", tag, "-m", f"Release {tag}",
+        ],
         cwd=ROOT,
         check=True,
     )
@@ -209,6 +244,8 @@ def main() -> None:
     if bump is None and version is None:
         sys.exit("Provide a bump level (major|minor|patch) or an explicit version")
 
+    signing_key = release_signing_key()
+
     changelog_entry = sys.stdin.read().strip()
     if not changelog_entry:
         sys.exit("No changelog entry provided on stdin")
@@ -231,7 +268,7 @@ def main() -> None:
     update_cargo(new)
     sync_cargo_lock()
     update_changelog(new, changelog_entry)
-    git_commit_and_tag(new)
+    git_commit_and_tag(new, signing_key)
 
 
 if __name__ == "__main__":
