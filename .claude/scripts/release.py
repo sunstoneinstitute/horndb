@@ -161,13 +161,27 @@ def git_config(key: str) -> str:
 
 
 def require_ssh_tag_signing() -> None:
-    """Exit unless git is set up to sign tags with an SSH key."""
-    if git_config("gpg.format") != "ssh" or not git_config("user.signingkey"):
+    """Exit unless git signs tags with an SSH key listed in .github/allowed_signers."""
+    signingkey = git_config("user.signingkey")
+    if git_config("gpg.format") != "ssh" or not signingkey:
         sys.exit(
             "Release tags must be SSH-signed. Configure git first:\n"
             "  git config gpg.format ssh\n"
-            "  git config user.signingkey <public key or path to .pub>\n"
+            "  git config user.signingkey <path to a release key .pub>\n"
             "The key must be listed in .github/allowed_signers on main."
+        )
+    if signingkey.startswith("key::"):
+        signingkey = signingkey[len("key::"):]
+    path = Path(signingkey).expanduser()
+    if not signingkey.startswith(("ssh-", "sk-")) and path.is_file():
+        signingkey = path.read_text()
+    key = " ".join(signingkey.split()[:2])
+    allowed = (ROOT / ".github" / "allowed_signers").read_text()
+    if not any(key in line for line in allowed.splitlines() if not line.startswith("#")):
+        sys.exit(
+            f"user.signingkey ({key[:40]}...) is not in .github/allowed_signers, so\n"
+            "release-artifacts.yml would reject the tag. Point git at a release key:\n"
+            "  git config user.signingkey ~/.ssh/<release key>.pub"
         )
 
 
