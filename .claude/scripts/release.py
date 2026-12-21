@@ -4,7 +4,9 @@
 Reads a changelog entry from stdin, bumps the single workspace version in the
 root ``Cargo.toml`` (under ``[workspace.package]`` — every member crate inherits
 it via ``version.workspace = true``), prepends the entry to ``CHANGELOG.md``,
-syncs ``Cargo.lock``, commits, and tags ``vX.Y.Z``.
+syncs ``Cargo.lock``, commits, and creates the SSH-signed annotated tag
+``vX.Y.Z``. ``release-artifacts.yml`` rejects tags not signed by a key in
+``.github/allowed_signers``.
 
 This is the only release path, driven by the ``/release`` command. Push the tag
 it creates by hand — a tag pushed by CI (with ``GITHUB_TOKEN``) does not start
@@ -151,6 +153,24 @@ def sync_cargo_lock() -> None:
         sys.exit(1)
 
 
+def git_config(key: str) -> str:
+    result = subprocess.run(
+        ["git", "config", "--get", key], cwd=ROOT, capture_output=True, text=True
+    )
+    return result.stdout.strip()
+
+
+def require_ssh_tag_signing() -> None:
+    """Exit unless git is set up to sign tags with an SSH key."""
+    if git_config("gpg.format") != "ssh" or not git_config("user.signingkey"):
+        sys.exit(
+            "Release tags must be SSH-signed. Configure git first:\n"
+            "  git config gpg.format ssh\n"
+            "  git config user.signingkey <public key or path to .pub>\n"
+            "The key must be listed in .github/allowed_signers on main."
+        )
+
+
 def git_commit_and_tag(version: str) -> None:
     tag = f"v{version}"
     subprocess.run(
@@ -164,7 +184,7 @@ def git_commit_and_tag(version: str) -> None:
         check=True,
     )
     subprocess.run(
-        ["git", "tag", "-a", tag, "-m", f"Release {tag}"],
+        ["git", "tag", "-s", tag, "-m", f"Release {tag}"],
         cwd=ROOT,
         check=True,
     )
@@ -208,6 +228,8 @@ def main() -> None:
             version = args.spec
     if bump is None and version is None:
         sys.exit("Provide a bump level (major|minor|patch) or an explicit version")
+
+    require_ssh_tag_signing()
 
     changelog_entry = sys.stdin.read().strip()
     if not changelog_entry:

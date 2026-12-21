@@ -5,7 +5,9 @@ You are performing a **manual** release of HornDB. Arguments: $ARGUMENTS
 HornDB carries one version under `[workspace.package]` in the root `Cargo.toml`;
 every member crate inherits it via `version.workspace = true` (`crates/python`
 is outside the workspace and keeps its own). This command bumps that single
-version, curates the changelog, commits, and tags `vX.Y.Z`.
+version, curates the changelog, commits, and creates the SSH-signed tag
+`vX.Y.Z`. Signing needs `gpg.format=ssh` and a `user.signingkey` listed in
+`.github/allowed_signers`; the release workflow rejects any other tag.
 
 This is the only path that creates a release. The tag must be pushed from a
 developer machine: GitHub does not start workflow runs for pushes made with

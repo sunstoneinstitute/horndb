@@ -1,0 +1,2 @@
+# SSH keys trusted to sign release tags (read from main by release-artifacts.yml). Additions require gitops-admin review.
+stig@sunstoneinstitute.ai namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAGKNWkJjDj92INB3lkLQmCKogXwlGxGSUDOEYI5kkr9
