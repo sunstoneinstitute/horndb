@@ -114,7 +114,8 @@ bot-tagged and has no Release Artifacts run); it was removed rather than
 patched, to leave one release path that works.
 
 Release tags must be annotated and SSH-signed by a key in
-`.github/allowed_signers`. The `verify-tag` job in `release-artifacts.yml`
+`.github/allowed_signers`. `release.py` signs with the releaser's
+`sunstone.releaseSigningKey` (global git config), not `user.signingkey`. The `verify-tag` job in `release-artifacts.yml`
 reads that file from `main` and blocks every publishing job otherwise. The
 `protect version tags` ruleset lets only repository admins create, move or
 delete `v*` tags. Signing and tap secrets live in the `release` environment,

@@ -153,39 +153,34 @@ def sync_cargo_lock() -> None:
         sys.exit(1)
 
 
-def git_config(key: str) -> str:
+def release_signing_key() -> Path:
+    """Return the caller's release key, or exit unless it is in .github/allowed_signers.
+
+    Each releaser sets their own key in their global git config:
+      git config --global sunstone.releaseSigningKey ~/.ssh/<release key>.pub
+    """
     result = subprocess.run(
-        ["git", "config", "--get", key], cwd=ROOT, capture_output=True, text=True
+        ["git", "config", "--type=path", "--get", "sunstone.releaseSigningKey"],
+        cwd=ROOT, capture_output=True, text=True,
     )
-    return result.stdout.strip()
-
-
-def require_ssh_tag_signing() -> None:
-    """Exit unless git signs tags with an SSH key listed in .github/allowed_signers."""
-    signingkey = git_config("user.signingkey")
-    if git_config("gpg.format") != "ssh" or not signingkey:
+    path = Path(result.stdout.strip()).expanduser()
+    if not result.stdout.strip() or not path.is_file():
         sys.exit(
-            "Release tags must be SSH-signed. Configure git first:\n"
-            "  git config gpg.format ssh\n"
-            "  git config user.signingkey <path to a release key .pub>\n"
+            "Release tags must be signed with a release key. Set yours first:\n"
+            "  git config --global sunstone.releaseSigningKey ~/.ssh/<release key>.pub\n"
             "The key must be listed in .github/allowed_signers on main."
         )
-    if signingkey.startswith("key::"):
-        signingkey = signingkey[len("key::"):]
-    path = Path(signingkey).expanduser()
-    if not signingkey.startswith(("ssh-", "sk-")) and path.is_file():
-        signingkey = path.read_text()
-    key = " ".join(signingkey.split()[:2])
+    key = " ".join(path.read_text().split()[:2])
     allowed = (ROOT / ".github" / "allowed_signers").read_text()
     if not any(key in line for line in allowed.splitlines() if not line.startswith("#")):
         sys.exit(
-            f"user.signingkey ({key[:40]}...) is not in .github/allowed_signers, so\n"
-            "release-artifacts.yml would reject the tag. Point git at a release key:\n"
-            "  git config user.signingkey ~/.ssh/<release key>.pub"
+            f"sunstone.releaseSigningKey ({path}) is not in .github/allowed_signers,\n"
+            "so release-artifacts.yml would reject the tag."
         )
+    return path
 
 
-def git_commit_and_tag(version: str) -> None:
+def git_commit_and_tag(version: str, signing_key: Path) -> None:
     tag = f"v{version}"
     subprocess.run(
         ["git", "add", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"],
@@ -198,7 +193,13 @@ def git_commit_and_tag(version: str) -> None:
         check=True,
     )
     subprocess.run(
-        ["git", "tag", "-s", tag, "-m", f"Release {tag}"],
+        [
+            "git",
+            "-c", "gpg.format=ssh",
+            "-c", "gpg.ssh.program=ssh-keygen",
+            "-c", f"user.signingkey={signing_key}",
+            "tag", "-s", tag, "-m", f"Release {tag}",
+        ],
         cwd=ROOT,
         check=True,
     )
@@ -243,7 +244,7 @@ def main() -> None:
     if bump is None and version is None:
         sys.exit("Provide a bump level (major|minor|patch) or an explicit version")
 
-    require_ssh_tag_signing()
+    signing_key = release_signing_key()
 
     changelog_entry = sys.stdin.read().strip()
     if not changelog_entry:
@@ -267,7 +268,7 @@ def main() -> None:
     update_cargo(new)
     sync_cargo_lock()
     update_changelog(new, changelog_entry)
-    git_commit_and_tag(new)
+    git_commit_and_tag(new, signing_key)
 
 
 if __name__ == "__main__":
