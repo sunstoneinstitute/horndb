@@ -346,6 +346,10 @@ terminates the loop.
      `FiringStrategy::Naive`, the differential-test oracle); from round 2
      it is a `MemStore` holding only the previous round's applied triples,
      built once per round and shared by every rule.
+   - Five rules run a hand-written pass instead of their generated `fire`:
+     `eq-rep-p` (`src/eq_rep_p_opt.rs`) and the four `sssom-rce1-*` /
+     `sssom-rce2-*` broad/narrow rules over `skos:exactMatch`
+     (`src/mapping_chain_opt.rs`). See §7.
 2. Call `backend.close(store)` once per round, merge into round delta.
 3. Apply the round delta to the store via `insert_inferred`. Track
    the *applied* (genuinely new) triples.
@@ -367,7 +371,8 @@ for re-deriving (SPEC-04 F7).
 ### 3.5 `ClosureBackend` trait (`src/backend.rs`)
 
 A subset of rules in OWL 2 RL are transitive-closure-shaped:
-`eq-sym`, `eq-trans`, `eq-ref`, `prp-trp`, `scm-sco`, `scm-spo`.
+`eq-sym`, `eq-trans`, `eq-ref`, `prp-trp`, `scm-sco`, `scm-spo`. So is the
+transitivity of the SSSOM mapping predicates (`sssom-t1-*`).
 These are *much* faster computed with a sparse matrix algorithm than
 with rule firing. In production, `horndb-closure` (SPEC-05) implements
 this trait against SuiteSparse:GraphBLAS. In tests and Stage-1 smoke
@@ -577,12 +582,13 @@ of that matters. Not a memory leak that affects the final binary.
 
 Same as §5.1 but set `delegate = "closure"` on the rule. The rule
 appears in `RULES` with a no-op `fire` and `delegated: true`. You
-**also** need a real implementation in `horndb-closure` (SPEC-05) —
-without one, the rule does nothing at runtime. The Stage-1
-`RuleFiringBackend` in `backend.rs` hard-codes the small set of
+**also** need a real implementation in both closure backends — without
+one, the rule does nothing at runtime. Each backend hard-codes the
 delegated rules it knows about (`scm-sco`, `scm-spo`, `eq-sym`,
-`eq-trans`, `prp-trp`); adding a new delegated rule means extending
-that backend too.
+`eq-trans`, `prp-trp`, `sssom-t1-*`): `RuleFiringBackend` in
+`backend.rs`, and `closure_shape::close_all` for the matrix backends.
+Extend both, and add a case to `tests/closure_backend_differential.rs`,
+or the two backends give different answers.
 
 ---
 
@@ -653,6 +659,15 @@ library is using.
   (one delta-bound variant per body atom, SPEC-15 fix #2, HDB-40) but are
   *not* yet parallelised across rules — Stage-2.
   See TASKS.md #2/#39.
+- **SSSOM broad/narrow chains join per `exactMatch` group.** In a group of
+  `k` concepts that all match each other, the generated `sssom-rce1-broad`
+  loop finds each conclusion `k` times. `src/mapping_chain_opt.rs` takes one
+  link per (group, far end) and writes the conclusions once. It returns the
+  same triples in every round as the generated rules
+  (`MappingChainStrategy::Naive`, checked by
+  `tests/mapping_chain_differential.rs`). Groups exist only inside the join
+  and never become `owl:sameAs` (ADR-0017). Bench:
+  `crates/sparql/benches/sssom_spine.rs`.
 - **Proof recording is implemented (SPEC-04 F4, acceptance #5, NF4).**
   Every compiled rule and every `list_rules.rs` rule records its real body
   triples as `Provenance.premises` on each derived triple.

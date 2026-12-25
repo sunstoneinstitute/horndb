@@ -5,6 +5,7 @@ use crate::delta::Delta;
 use crate::eq_rep_p_opt::fire_eq_rep_p_canonical;
 use crate::generated::{CompiledRule, RULES};
 use crate::list_rules::{self, SchemaAxioms};
+use crate::mapping_chain_opt::{self, ExactGroups};
 use crate::store::{MemStore, TripleStore};
 use crate::types::TermId;
 use crate::vocab::Vocabulary;
@@ -50,6 +51,19 @@ pub enum EqRepPStrategy {
     Naive,
 }
 
+/// How the engine evaluates the four SSSOM rules that carry a broad/narrow
+/// mapping across `skos:exactMatch` (`sssom-rce1-broad` and its siblings).
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
+pub enum MappingChainStrategy {
+    /// One link per group of matching concepts (default). Same triples as
+    /// `Naive` in every round — see `mapping_chain_opt`.
+    #[default]
+    Optimized,
+    /// The generated nested-loop firing. Retained as the correctness oracle
+    /// for `tests/mapping_chain_differential.rs`.
+    Naive,
+}
+
 /// How the engine evaluates the `rdf:type`-driven list rules (`cls-int1`,
 /// `cls-uni`, `cax-adc`, `prp-key`) — SPEC-04 F5.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
@@ -86,6 +100,8 @@ pub enum FiringStrategy {
 #[derive(Copy, Clone, Debug, Default)]
 pub struct MaterializeOpts {
     pub eq_rep_p: EqRepPStrategy,
+    /// Grouped vs generated firing of the SSSOM broad/narrow chain rules.
+    pub mapping_chain: MappingChainStrategy,
     /// `rdf:type`-skew parallelism for the list rules (SPEC-04 F5).
     pub parallel: ParallelStrategy,
     /// Delta-driven vs full re-join for the compiled rules.
@@ -130,40 +146,13 @@ pub fn materialize_with<S: TripleStore + Sync, B: ClosureBackend>(
 
         // 1. Compiled rules.
         let t_compiled = std::time::Instant::now();
+        let mut exact_groups: Option<ExactGroups> = None;
         for rule in RULES {
             if rule.delegated {
                 continue;
             }
             // Count every non-delegated rule evaluation (prune denominator).
             horndb_metrics::metrics().owlrl.rule_considered.inc();
-            // eq-rep-p is special-cased: under the Optimized strategy the
-            // engine substitutes a class-canonical pass (eq_rep_p_opt) for
-            // the generated nested-loop fire — identical closure, bounded
-            // work (TASKS.md #2 / SPEC-04 F5). The id-string match is the
-            // single deliberate coupling between the driver and a rule.
-            if rule.id == "eq-rep-p" && opts.eq_rep_p == EqRepPStrategy::Optimized {
-                if rule_relevant(rule, dirty.as_ref(), store.vocab()) {
-                    stats.rule_fires += 1;
-                    let label = horndb_metrics::labels::RuleLabel {
-                        rule: rule.id.to_string(),
-                    };
-                    horndb_metrics::metrics()
-                        .owlrl
-                        .rule_fires
-                        .get_or_create(&label)
-                        .inc();
-                    let t_rule = std::time::Instant::now();
-                    round_delta.merge(fire_eq_rep_p_canonical(store_as_dyn(store)));
-                    horndb_metrics::metrics()
-                        .owlrl
-                        .rule_duration_seconds
-                        .get_or_create(&label)
-                        .observe(t_rule.elapsed().as_secs_f64());
-                } else {
-                    horndb_metrics::metrics().owlrl.rule_pruned.inc();
-                }
-                continue;
-            }
             if !rule_relevant(rule, dirty.as_ref(), store.vocab()) {
                 horndb_metrics::metrics().owlrl.rule_pruned.inc();
                 continue;
@@ -179,7 +168,22 @@ pub fn materialize_with<S: TripleStore + Sync, B: ClosureBackend>(
                 .inc();
             let t_rule = std::time::Instant::now();
             let delta = prev_delta.as_ref().map(store_as_dyn);
-            let d = (rule.fire)(store_as_dyn(store), delta);
+            // Two hand-written passes replace generated nested loops. Each
+            // reaches the same closure as the generated `fire`. Matching on
+            // the rule id is the only place the driver knows a rule.
+            let chain = match opts.mapping_chain {
+                MappingChainStrategy::Optimized => mapping_chain_opt::chain_rule(rule.id),
+                MappingChainStrategy::Naive => None,
+            };
+            let d = if rule.id == "eq-rep-p" && opts.eq_rep_p == EqRepPStrategy::Optimized {
+                fire_eq_rep_p_canonical(store_as_dyn(store))
+            } else if let Some(chain) = chain {
+                exact_groups
+                    .get_or_insert_with(|| ExactGroups::build(store_as_dyn(store), delta))
+                    .fire(chain, store_as_dyn(store), delta)
+            } else {
+                (rule.fire)(store_as_dyn(store), delta)
+            };
             horndb_metrics::metrics()
                 .owlrl
                 .rule_duration_seconds

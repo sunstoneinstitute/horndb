@@ -417,9 +417,11 @@ configure are all built when the server starts.
 ## Reasoning
 
 `serve --materialize` runs OWL 2 RL forward chaining before it starts serving.
-The transitive- and equivalence-shaped rules (`rdfs:subClassOf` and
-`rdfs:subPropertyOf` chains, the `owl:sameAs` spine, declared transitive
-properties) can be closed two ways; every other rule is compiled rule firing
+Named-graph reasoning (`[reasoning].enabled`) runs the same rules over the
+spine and its views. The transitive- and equivalence-shaped rules
+(`rdfs:subClassOf` and `rdfs:subPropertyOf` chains, the `owl:sameAs` spine,
+declared transitive properties, `skos:exactMatch` / `skos:broadMatch` /
+`skos:narrowMatch` chains) can be closed two ways; every other rule is compiled rule firing
 either way. Both produce the same triples — only the cost differs.
 
 `[reasoning].backend` (string)
@@ -427,8 +429,9 @@ either way. Both produce the same triples — only the cost differs.
 :   **Default:** `rule-firing`. Environment variable
     `HORNDB_REASONING__BACKEND`. No command-line flag.
 
-    **Scope:** read once at startup and applied to the `--materialize` pass;
-    fixed for the life of the process. Ignored without `--materialize`.
+    **Scope:** read once at startup and applied to the `--materialize` pass
+    and to named-graph reasoning; fixed for the life of the process. Ignored
+    when neither is on.
 
     **Allowed values:** `rule-firing` — in-engine nested-loop closure, always
     available. `graphblas` — SuiteSparse:GraphBLAS sparse-matrix closure
@@ -440,7 +443,7 @@ either way. Both produce the same triples — only the cost differs.
 
     **Tuning notes:** `graphblas` is the fast path when closure dominates the
     materialize cost — long `rdfs:subClassOf` / `skos:broader` chains, a large
-    `owl:sameAs` spine. On rule-firing-dominated data (LUBM-shaped, where the
+    `owl:sameAs` spine, many mappings between vocabularies. On rule-firing-dominated data (LUBM-shaped, where the
     cost is compiled rules and `rdf:type` scans) it changes little. The
     `horndb_reasoning_backend` metric reports which backend a running server
     used.

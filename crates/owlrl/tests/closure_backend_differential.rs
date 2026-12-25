@@ -16,12 +16,17 @@ use std::collections::BTreeSet;
 
 use horndb_owlrl::{BackendChoice, Engine};
 use oxrdf::{Dataset, GraphName, NamedNode, NamedOrBlankNode, Quad};
+use proptest::prelude::*;
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const RDFS_SUBPROPERTY_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
 const OWL_SAME_AS: &str = "http://www.w3.org/2002/07/owl#sameAs";
 const OWL_TRANSITIVE_PROPERTY: &str = "http://www.w3.org/2002/07/owl#TransitiveProperty";
+const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
+const EXACT_MATCH: &str = "http://www.w3.org/2004/02/skos/core#exactMatch";
+const BROAD_MATCH: &str = "http://www.w3.org/2004/02/skos/core#broadMatch";
+const NARROW_MATCH: &str = "http://www.w3.org/2004/02/skos/core#narrowMatch";
 
 fn ex(local: &str) -> String {
     format!("http://example.org/{local}")
@@ -153,6 +158,110 @@ fn mixed_all_families() {
     d.insert(&nq(&ex("fido"), &ex("hasParent"), &ex("spot")));
     d.insert(&nq(&ex("rex"), OWL_SAME_AS, &ex("rextoo")));
     assert_parity("mixed_all_families", &d);
+}
+
+/// The SSSOM mapping predicates each close on their own chain. Parity alone
+/// would also pass if both backends skipped a predicate, so the chain ends are
+/// checked too.
+#[test]
+fn sssom_mapping_chains() {
+    for p in [EXACT_MATCH, BROAD_MATCH, NARROW_MATCH] {
+        let mut d = Dataset::new();
+        d.insert(&nq(&ex("a"), p, &ex("b")));
+        d.insert(&nq(&ex("b"), p, &ex("c")));
+        d.insert(&nq(&ex("c"), p, &ex("d")));
+        assert_parity(p, &d);
+        let closed = materialize(&d, BackendChoice::GraphBlas);
+        assert!(closed.contains(&(ex("a"), p.to_string(), ex("d"))), "{p}");
+    }
+}
+
+/// broadMatch and narrowMatch cycles close to every ordered pair, including
+/// the self-matches.
+#[test]
+fn sssom_broad_narrow_cycle() {
+    let mut d = Dataset::new();
+    d.insert(&nq(&ex("a"), BROAD_MATCH, &ex("b")));
+    d.insert(&nq(&ex("b"), BROAD_MATCH, &ex("c")));
+    d.insert(&nq(&ex("a"), NARROW_MATCH, &ex("c")));
+    assert_parity("sssom_broad_narrow_cycle", &d);
+}
+
+/// Two exactMatch groups joined by broad/narrow links, with an
+/// `owl:equivalentClass` bridge into one of them: T1, RCE1/RCE2 and the
+/// inversions feed each other.
+fn joined_groups() -> Dataset {
+    let mut d = Dataset::new();
+    for (s, o) in [("a1", "a2"), ("a3", "a2"), ("b1", "b2"), ("b2", "b3")] {
+        d.insert(&nq(&ex(s), EXACT_MATCH, &ex(o)));
+    }
+    d.insert(&nq(&ex("a3"), BROAD_MATCH, &ex("b1")));
+    d.insert(&nq(&ex("c1"), NARROW_MATCH, &ex("b3")));
+    d.insert(&nq(&ex("c1"), OWL_EQUIVALENT_CLASS, &ex("c2")));
+    d.insert(&nq(&ex("c2"), EXACT_MATCH, &ex("c3")));
+    d
+}
+
+#[test]
+fn sssom_groups_joined_by_broad_and_narrow() {
+    assert_parity("sssom_groups_joined_by_broad_and_narrow", &joined_groups());
+}
+
+/// `exactMatch o exactMatch => exactMatch` has no compiled rule of its own:
+/// only the closure backends apply it. A closure that is already closed under
+/// a rule is the same closure with or without that rule, so checking that no
+/// step is missing shows that leaving the compiled rule out changes nothing.
+fn assert_closed_under_exact_chaining(dataset: &Dataset) {
+    for backend in [BackendChoice::RuleFiring, BackendChoice::GraphBlas] {
+        let closed = materialize(dataset, backend);
+        let exact: BTreeSet<(&str, &str)> = closed
+            .iter()
+            .filter(|(_, p, _)| p == EXACT_MATCH)
+            .map(|(s, _, o)| (s.as_str(), o.as_str()))
+            .collect();
+        for &(a, b) in &exact {
+            for &(_, c) in exact.range((b, "")..).take_while(|&&(s, _)| s == b) {
+                assert!(exact.contains(&(a, c)), "{backend:?}: {a} exactMatch {c}");
+            }
+        }
+    }
+}
+
+#[test]
+fn exact_match_chains_without_a_compiled_rule() {
+    assert!(!horndb_owlrl::generated::RULE_IDS.contains(&"sssom-rce1-exact"));
+    let mut chain = Dataset::new();
+    for i in 0..6 {
+        chain.insert(&nq(
+            &ex(&format!("x{i}")),
+            EXACT_MATCH,
+            &ex(&format!("x{}", i + 1)),
+        ));
+    }
+    assert_closed_under_exact_chaining(&chain);
+    // All 7 concepts match each other, and themselves.
+    let closed = materialize(&chain, BackendChoice::GraphBlas);
+    assert_eq!(closed.iter().filter(|t| t.1 == EXACT_MATCH).count(), 49);
+    assert_closed_under_exact_chaining(&joined_groups());
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// Random mapping graphs, dense enough for groups to merge and for
+    /// broad/narrow cycles to appear.
+    #[test]
+    fn sssom_random_mappings(
+        edges in prop::collection::vec((0u32..12, 0usize..4, 0u32..12), 1..24)
+    ) {
+        let preds = [EXACT_MATCH, BROAD_MATCH, NARROW_MATCH, OWL_EQUIVALENT_CLASS];
+        let mut d = Dataset::new();
+        for (s, p, o) in edges {
+            d.insert(&nq(&ex(&format!("n{s}")), preds[p], &ex(&format!("n{o}"))));
+        }
+        assert_parity("sssom_random_mappings", &d);
+        assert_closed_under_exact_chaining(&d);
+    }
 }
 
 #[test]

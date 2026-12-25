@@ -650,3 +650,69 @@ fn live_reload_applies_hot_keys_keeps_bad_edits_out_and_flags_restart_only() {
         "a changed restart-only key must say so on stderr:\n{stderr}"
     );
 }
+
+/// Write a `config.toml` that turns named-graph reasoning on with the
+/// GraphBLAS backend, without `--materialize`.
+#[cfg(feature = "reasoner")]
+fn write_graphblas_views_config(dir: &Path, addr: &str) -> std::path::PathBuf {
+    let cfg = dir.join("config.toml");
+    std::fs::write(
+        &cfg,
+        format!(
+            "[server]\nbind = \"{addr}\"\n\
+             [reasoning]\nenabled = true\nbackend = \"graphblas\"\n\
+             spine = [\"http://ex/spine/\"]\n"
+        ),
+    )
+    .unwrap();
+    cfg
+}
+
+/// `[reasoning].backend` reaches the named-graph views: with `graphblas`
+/// configured, a server that never runs `--materialize` still reports it.
+/// That the views then close with it is pinned by the unit tests in
+/// `src/reasoning/derive.rs`.
+#[cfg(all(feature = "reasoner", feature = "graphblas"))]
+#[test]
+fn reasoning_views_start_with_the_graphblas_backend() {
+    const ADDR: &str = "127.0.0.1:18483";
+    let dir = tempdir().unwrap();
+    let cfg = write_graphblas_views_config(dir.path(), ADDR);
+    let data = write_data_file(dir.path());
+    let _guard = spawn_serve(
+        &[
+            "--data",
+            data.to_str().unwrap(),
+            "--config",
+            cfg.to_str().unwrap(),
+        ],
+        &[],
+    );
+    wait_for_connect(ADDR, Duration::from_secs(30));
+    let (_, metrics) = http_get(ADDR, "/metrics");
+    assert!(
+        metrics.contains("horndb_reasoning_backend{backend=\"graphblas\"} 1"),
+        "{metrics}"
+    );
+}
+
+/// On a build without the feature, the same config stops `serve` at startup
+/// and names the feature. Before HDB-364 the views ignored the key and used
+/// rule firing.
+#[cfg(all(feature = "reasoner", not(feature = "graphblas")))]
+#[test]
+fn reasoning_views_reject_graphblas_without_the_feature() {
+    let dir = tempdir().unwrap();
+    let cfg = write_graphblas_views_config(dir.path(), "127.0.0.1:18484");
+    let data = write_data_file(dir.path());
+    let out = StdCommand::new(env!("CARGO_BIN_EXE_serve"))
+        .args(["--data", data.to_str().unwrap()])
+        .args(["--config", cfg.to_str().unwrap()])
+        .env_remove("HORNDB_CONFIG")
+        .env_remove("HORNDB_SERVER__BIND")
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "serve should have failed: {out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("`graphblas` feature"), "{stderr}");
+}

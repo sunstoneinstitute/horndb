@@ -230,7 +230,7 @@ per `materialize_with` call.
 | `horndb_owlrl_rule_pruned_total` | counter | — | count | rule evaluations skipped by the dirty-predicate prune |
 | `horndb_owlrl_rule_considered_total` | counter | — | count | rule evaluations considered (prune denominator) |
 | `horndb_reasoning_inconsistent` | gauge | — | 0/1 | 1 iff the materialized closure is OWL 2 RL inconsistent (some individual inferred to be `owl:Nothing`). Set once by `serve --materialize` (HDB-125). Registered in `crates/metrics/src/owlrl.rs` but deliberately **not** under the `owlrl_` prefix — it describes the served closure, not the rule engine. |
-| `horndb_reasoning_backend` | gauge | `backend` | count | info gauge: 1 on the closure backend `serve --materialize` used, from `[reasoning].backend`; emitted once at startup |
+| `horndb_reasoning_backend` | gauge | `backend` | count | info gauge: 1 on the closure backend that `serve --materialize` and the named-graph views use, from `[reasoning].backend`; emitted once at startup when either is on |
 
 ## Named-graph reasoning views (`crates/metrics/src/reasoning.rs`)
 

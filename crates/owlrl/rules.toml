@@ -506,7 +506,7 @@ body = [
 head = { s = "?a", p = "skos:closeMatch", o = "?b" }
 
 # --- SPEC-11 F3: SSSOM inversion rules (RI1-8) — tagged semapv:MappingInversion ---
-# RI6 symmetry plus exactMatch chaining (RCE1/T1) derives a self-match
+# RI6 symmetry plus exactMatch chaining (T1) derives a self-match
 # `a exactMatch a` (and, via RG3, `a closeMatch a`) for every matched concept.
 # This is the correct SKOS entailment, like eq-ref for owl:sameAs. Readers that
 # do not want self-pairs (crosswalk index, SSSOM export) must filter s = o.
@@ -576,6 +576,7 @@ head = { s = "?b", p = "skos:relatedMatch", o = "?a" }
 
 # --- SPEC-11 F3: SSSOM role-chain rules (RCE1/RCE2) ---
 # RCE1: e o p  => p   (leading e in {exactMatch, equivalentClass}; p in {broad,narrow,exact}).
+# exactMatch o exactMatch has no rule here: `sssom-t1-exact` (below) is that rule.
 # RCE2: p o e  => p   (trailing mirror).
 # p is restricted to mapping predicates (ADR-0017): exactMatch is a crosswalk
 # edge, never an identity that substitutes across arbitrary triples.
@@ -596,15 +597,6 @@ body = [
   { s = "?b", p = "skos:narrowMatch", o = "?c" },
 ]
 head = { s = "?a", p = "skos:narrowMatch", o = "?c" }
-
-[[rule]]
-id = "sssom-rce1-exact"
-comment = "SSSOM RCE1: exactMatch o exactMatch => exactMatch."
-body = [
-  { s = "?a", p = "skos:exactMatch", o = "?b" },
-  { s = "?b", p = "skos:exactMatch", o = "?c" },
-]
-head = { s = "?a", p = "skos:exactMatch", o = "?c" }
 
 [[rule]]
 id = "sssom-rce2-broad"

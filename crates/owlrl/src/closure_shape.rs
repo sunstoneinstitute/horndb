@@ -63,10 +63,30 @@ pub(crate) fn close_all<K: ClosureKernel>(store: &dyn TripleStore, kernel: &mut 
     close_sameas(store, kernel, v.owl_same_as, &mut out);
     // prp-trp: strict transitive closure of each declared transitive property.
     close_transitive_properties(store, kernel, &v, &mut out);
-    // TODO(TASKS.md #130): SPEC-11 T1 — the matrix backends do not yet close
-    // the SSSOM mapping predicates (skos:exactMatch/broadMatch/narrowMatch)
-    // that RuleFiringBackend closes. Bring to parity (SPEC-11/SPEC-05
-    // follow-up).
+    // SSSOM T1: strict transitive closure of each mapping predicate. Symmetry
+    // of exactMatch comes from the compiled rule `sssom-ri6`, as it does for
+    // `RuleFiringBackend`, and never through owl:sameAs (ADR-0017).
+    close_transitive(
+        store,
+        kernel,
+        v.skos_exact_match,
+        "sssom-t1-exact",
+        &mut out,
+    );
+    close_transitive(
+        store,
+        kernel,
+        v.skos_broad_match,
+        "sssom-t1-broad",
+        &mut out,
+    );
+    close_transitive(
+        store,
+        kernel,
+        v.skos_narrow_match,
+        "sssom-t1-narrow",
+        &mut out,
+    );
 
     out
 }
