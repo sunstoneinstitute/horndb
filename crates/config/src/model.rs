@@ -497,9 +497,10 @@ impl Default for Simd {
 
 /// Which closure backend `serve --materialize` runs the transitive- and
 /// equivalence-shaped OWL 2 RL rules (`scm-sco`, `scm-spo`, `eq-sym`,
-/// `eq-trans`, `prp-trp`) through. Every other rule is compiled rule firing
-/// either way, so `graphblas` is already the hybrid split: GraphBLAS for the
-/// closure rules, compiled rules for the rest.
+/// `eq-trans`, `prp-trp`) and the SSSOM mapping chains (`sssom-t1-*`)
+/// through. Every other rule is compiled rule firing either way, so
+/// `graphblas` is already the hybrid split: GraphBLAS for the closure rules,
+/// compiled rules for the rest.
 ///
 /// A typed enum, so an unrecognized value is rejected by figment/serde with
 /// file+key attribution (SPEC-26 S1). `graphblas` additionally needs a

@@ -16,12 +16,17 @@ use std::collections::BTreeSet;
 
 use horndb_owlrl::{BackendChoice, Engine};
 use oxrdf::{Dataset, GraphName, NamedNode, NamedOrBlankNode, Quad};
+use proptest::prelude::*;
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const RDFS_SUBPROPERTY_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
 const OWL_SAME_AS: &str = "http://www.w3.org/2002/07/owl#sameAs";
 const OWL_TRANSITIVE_PROPERTY: &str = "http://www.w3.org/2002/07/owl#TransitiveProperty";
+const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
+const EXACT_MATCH: &str = "http://www.w3.org/2004/02/skos/core#exactMatch";
+const BROAD_MATCH: &str = "http://www.w3.org/2004/02/skos/core#broadMatch";
+const NARROW_MATCH: &str = "http://www.w3.org/2004/02/skos/core#narrowMatch";
 
 fn ex(local: &str) -> String {
     format!("http://example.org/{local}")
@@ -153,6 +158,67 @@ fn mixed_all_families() {
     d.insert(&nq(&ex("fido"), &ex("hasParent"), &ex("spot")));
     d.insert(&nq(&ex("rex"), OWL_SAME_AS, &ex("rextoo")));
     assert_parity("mixed_all_families", &d);
+}
+
+/// The SSSOM mapping predicates each close on their own chain. Parity alone
+/// would also pass if both backends skipped a predicate, so the chain ends are
+/// checked too.
+#[test]
+fn sssom_mapping_chains() {
+    for p in [EXACT_MATCH, BROAD_MATCH, NARROW_MATCH] {
+        let mut d = Dataset::new();
+        d.insert(&nq(&ex("a"), p, &ex("b")));
+        d.insert(&nq(&ex("b"), p, &ex("c")));
+        d.insert(&nq(&ex("c"), p, &ex("d")));
+        assert_parity(p, &d);
+        let closed = materialize(&d, BackendChoice::GraphBlas);
+        assert!(closed.contains(&(ex("a"), p.to_string(), ex("d"))), "{p}");
+    }
+}
+
+/// broadMatch and narrowMatch cycles close to every ordered pair, including
+/// the self-matches.
+#[test]
+fn sssom_broad_narrow_cycle() {
+    let mut d = Dataset::new();
+    d.insert(&nq(&ex("a"), BROAD_MATCH, &ex("b")));
+    d.insert(&nq(&ex("b"), BROAD_MATCH, &ex("c")));
+    d.insert(&nq(&ex("a"), NARROW_MATCH, &ex("c")));
+    assert_parity("sssom_broad_narrow_cycle", &d);
+}
+
+/// Two exactMatch groups joined by broad/narrow links, with an
+/// `owl:equivalentClass` bridge into one of them: T1, RCE1/RCE2 and the
+/// inversions feed each other.
+#[test]
+fn sssom_groups_joined_by_broad_and_narrow() {
+    let mut d = Dataset::new();
+    for (s, o) in [("a1", "a2"), ("a3", "a2"), ("b1", "b2"), ("b2", "b3")] {
+        d.insert(&nq(&ex(s), EXACT_MATCH, &ex(o)));
+    }
+    d.insert(&nq(&ex("a3"), BROAD_MATCH, &ex("b1")));
+    d.insert(&nq(&ex("c1"), NARROW_MATCH, &ex("b3")));
+    d.insert(&nq(&ex("c1"), OWL_EQUIVALENT_CLASS, &ex("c2")));
+    d.insert(&nq(&ex("c2"), EXACT_MATCH, &ex("c3")));
+    assert_parity("sssom_groups_joined_by_broad_and_narrow", &d);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// Random mapping graphs, dense enough for groups to merge and for
+    /// broad/narrow cycles to appear.
+    #[test]
+    fn sssom_random_mappings(
+        edges in prop::collection::vec((0u32..12, 0usize..4, 0u32..12), 1..24)
+    ) {
+        let preds = [EXACT_MATCH, BROAD_MATCH, NARROW_MATCH, OWL_EQUIVALENT_CLASS];
+        let mut d = Dataset::new();
+        for (s, p, o) in edges {
+            d.insert(&nq(&ex(&format!("n{s}")), preds[p], &ex(&format!("n{o}"))));
+        }
+        assert_parity("sssom_random_mappings", &d);
+    }
 }
 
 #[test]

@@ -2,8 +2,8 @@
 //!
 //! Drop-in replacement for [`crate::backend::RuleFiringBackend`] that computes
 //! the transitive-closure-shaped rules (`scm-sco`, `scm-spo`, `eq-sym`,
-//! `eq-trans`, `prp-trp`) via SuiteSparse:GraphBLAS sparse-matrix closure
-//! instead of nested-loop rule firing.
+//! `eq-trans`, `prp-trp`, `sssom-t1-*`) via SuiteSparse:GraphBLAS sparse-matrix
+//! closure instead of nested-loop rule firing.
 //!
 //! The rule shapes themselves live in [`crate::closure_shape`], which also
 //! documents the parity decisions this backend is gated on. This file only
