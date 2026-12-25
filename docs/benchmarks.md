@@ -3613,6 +3613,10 @@ bzip2 -dc infobox_properties_en.ttl.bz2 | /tmp/cts --name dbpedia - > dbp.json 2
 # SPEC-28 S2 storage — graph-scoped access paths (also prints B/quad to stderr)
 cargo bench -p horndb-storage --bench graph_scan
 
+# HDB-364 — time to close a spine of SSSOM mapping scopes
+SSSOM_SPINE_BACKEND=graphblas \
+    cargo bench -p horndb-sparql --features graphblas --bench sssom_spine
+
 # SPEC-05 closure — transitive, sameAs, incremental, valued, crosswalk
 cargo bench -p horndb-closure --bench transitive
 cargo bench -p horndb-closure --bench sameas

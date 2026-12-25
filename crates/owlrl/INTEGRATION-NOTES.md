@@ -109,8 +109,10 @@ wrapper fires one variant per body atom with that atom read from the
 delta. `MaterializeOpts::firing` selects `SemiNaive` (default) or `Naive`
 (every atom from the full store, the oracle in
 `tests/semi_naive_differential.rs`); both give the identical closure in the
-identical number of rounds. `eq-rep-p` under `EqRepPStrategy::Optimized`,
-the list rules and the `ClosureBackend` hand-off are unchanged — they still
-run once per round over the full store, and the dirty-predicate prune
-still runs first. The generated source grew ~45% (one `_body` fn plus an
+identical number of rounds. The four SSSOM broad/narrow chain rules run
+`mapping_chain_opt` instead of their generated `fire`; it reads the same
+delta and returns the same triples (HDB-364). `eq-rep-p` under
+`EqRepPStrategy::Optimized`, the list rules and the `ClosureBackend`
+hand-off are unchanged — they still run once per round over the full
+store, and the dirty-predicate prune still runs first. The generated source grew ~45% (one `_body` fn plus an
 n-way wrapper per compiled rule).

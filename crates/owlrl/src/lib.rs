@@ -52,6 +52,7 @@ pub mod eq_rep_p_opt;
 pub mod graphblas_backend;
 pub mod integration;
 pub mod list_rules;
+pub mod mapping_chain_opt;
 pub mod provenance;
 pub mod schemas;
 pub mod sssom;
@@ -71,7 +72,7 @@ pub const COMPILED_RULES_SOURCE: &str =
 
 pub use engine::{
     materialize, materialize_with, reset_and_materialize, EqRepPStrategy, FiringStrategy,
-    MaterializeOpts, ParallelStrategy, PhaseTimings, Stats,
+    MappingChainStrategy, MaterializeOpts, ParallelStrategy, PhaseTimings, Stats,
 };
 pub use integration::{BackendChoice, Engine, StringProofTree};
 pub use provenance::ProofTree;

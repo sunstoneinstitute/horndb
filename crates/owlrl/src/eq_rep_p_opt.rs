@@ -29,18 +29,18 @@ use rustc_hash::FxHashMap;
 
 /// Minimal union-find over `TermId`. Path-compressed find; union by size.
 #[derive(Default)]
-struct UnionFind {
+pub(crate) struct UnionFind {
     parent: FxHashMap<TermId, TermId>,
     size: FxHashMap<TermId, u32>,
 }
 
 impl UnionFind {
-    fn make(&mut self, x: TermId) {
+    pub(crate) fn make(&mut self, x: TermId) {
         self.parent.entry(x).or_insert(x);
         self.size.entry(x).or_insert(1);
     }
 
-    fn find(&mut self, x: TermId) -> TermId {
+    pub(crate) fn find(&mut self, x: TermId) -> TermId {
         let mut root = x;
         while self.parent[&root] != root {
             root = self.parent[&root];
@@ -55,7 +55,7 @@ impl UnionFind {
         root
     }
 
-    fn union(&mut self, a: TermId, b: TermId) {
+    pub(crate) fn union(&mut self, a: TermId, b: TermId) {
         let (ra, rb) = (self.find(a), self.find(b));
         if ra == rb {
             return;
@@ -64,6 +64,16 @@ impl UnionFind {
         let (big, small) = if sa >= sb { (ra, rb) } else { (rb, ra) };
         self.parent.insert(small, big);
         self.size.insert(big, sa + sb);
+    }
+
+    /// Every element, in map order.
+    pub(crate) fn members(&self) -> Vec<TermId> {
+        self.parent.keys().copied().collect()
+    }
+
+    /// Number of elements in the class whose root is `root`.
+    pub(crate) fn class_size(&self, root: TermId) -> usize {
+        self.size[&root] as usize
     }
 }
 
@@ -88,7 +98,7 @@ pub fn fire_eq_rep_p_canonical(store: &dyn TripleStore) -> Delta {
     }
 
     // 2. Group class members by representative root.
-    let members: Vec<TermId> = uf.parent.keys().copied().collect();
+    let members = uf.members();
     let mut classes: FxHashMap<TermId, Vec<TermId>> = FxHashMap::default();
     for m in members {
         let r = uf.find(m);
