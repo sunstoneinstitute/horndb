@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added: reasoning over named graphs. Shared vocabulary graphs are closed once, and each data graph gets its own inferred graph that follows writes.
 - Added: Graph Store Protocol at `/graphs` (GET, PUT, POST, DELETE).
 - Added: a durable store with `[server].data_dir`: write-ahead log, checkpoints and crash recovery.
-- Added: `[reasoning].backend = "graphblas"` picks the faster closure for `serve --materialize`.
+- Added: `[reasoning].backend = "graphblas"` picks a faster closure for `serve --materialize` and named-graph reasoning.
 - Added: `[reasoning].builtin_schemas = ["skos-core"]` loads the SKOS hierarchy rules without a file.
 - Added: `MINUS`, `EXISTS`/`NOT EXISTS` inside any expression, and the missing SPARQL 1.1 built-in functions.
 - Added: limits on query time, memory, rows, concurrency and body size. Time, memory and rows can also be set per request.
@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changed: SKOS mappings now work in both directions, and OWL class axioms no longer create mappings on their own.
 - Changed: the OWL 2 RL entailment regime is advertised with its registered W3C IRI plus the RL profile.
 - Improved: joins are planned by cost, and grouping, sorting with a limit, bulk loads and small updates are faster.
+- Improved: chaining SSSOM mappings across many graphs is much faster. Closing 1,000 graphs of 22 mappings each went from 43 s to 25 s, or 0.8 s with GraphBLAS.
 - Improved: a slow client no longer blocks updates or other queries.
 - Fixed: an update request that fails partway now leaves the store unchanged.
 - Fixed: numeric types, language tags and datatypes follow SPARQL 1.1 in functions and aggregates.
