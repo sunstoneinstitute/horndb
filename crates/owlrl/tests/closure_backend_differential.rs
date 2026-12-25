@@ -190,8 +190,7 @@ fn sssom_broad_narrow_cycle() {
 /// Two exactMatch groups joined by broad/narrow links, with an
 /// `owl:equivalentClass` bridge into one of them: T1, RCE1/RCE2 and the
 /// inversions feed each other.
-#[test]
-fn sssom_groups_joined_by_broad_and_narrow() {
+fn joined_groups() -> Dataset {
     let mut d = Dataset::new();
     for (s, o) in [("a1", "a2"), ("a3", "a2"), ("b1", "b2"), ("b2", "b3")] {
         d.insert(&nq(&ex(s), EXACT_MATCH, &ex(o)));
@@ -200,7 +199,50 @@ fn sssom_groups_joined_by_broad_and_narrow() {
     d.insert(&nq(&ex("c1"), NARROW_MATCH, &ex("b3")));
     d.insert(&nq(&ex("c1"), OWL_EQUIVALENT_CLASS, &ex("c2")));
     d.insert(&nq(&ex("c2"), EXACT_MATCH, &ex("c3")));
-    assert_parity("sssom_groups_joined_by_broad_and_narrow", &d);
+    d
+}
+
+#[test]
+fn sssom_groups_joined_by_broad_and_narrow() {
+    assert_parity("sssom_groups_joined_by_broad_and_narrow", &joined_groups());
+}
+
+/// `exactMatch o exactMatch => exactMatch` has no compiled rule of its own:
+/// only the closure backends apply it. A closure that is already closed under
+/// a rule is the same closure with or without that rule, so checking that no
+/// step is missing shows that leaving the compiled rule out changes nothing.
+fn assert_closed_under_exact_chaining(dataset: &Dataset) {
+    for backend in [BackendChoice::RuleFiring, BackendChoice::GraphBlas] {
+        let closed = materialize(dataset, backend);
+        let exact: BTreeSet<(&str, &str)> = closed
+            .iter()
+            .filter(|(_, p, _)| p == EXACT_MATCH)
+            .map(|(s, _, o)| (s.as_str(), o.as_str()))
+            .collect();
+        for &(a, b) in &exact {
+            for &(_, c) in exact.range((b, "")..).take_while(|&&(s, _)| s == b) {
+                assert!(exact.contains(&(a, c)), "{backend:?}: {a} exactMatch {c}");
+            }
+        }
+    }
+}
+
+#[test]
+fn exact_match_chains_without_a_compiled_rule() {
+    assert!(!horndb_owlrl::generated::RULE_IDS.contains(&"sssom-rce1-exact"));
+    let mut chain = Dataset::new();
+    for i in 0..6 {
+        chain.insert(&nq(
+            &ex(&format!("x{i}")),
+            EXACT_MATCH,
+            &ex(&format!("x{}", i + 1)),
+        ));
+    }
+    assert_closed_under_exact_chaining(&chain);
+    // All 7 concepts match each other, and themselves.
+    let closed = materialize(&chain, BackendChoice::GraphBlas);
+    assert_eq!(closed.iter().filter(|t| t.1 == EXACT_MATCH).count(), 49);
+    assert_closed_under_exact_chaining(&joined_groups());
 }
 
 proptest! {
@@ -218,6 +260,7 @@ proptest! {
             d.insert(&nq(&ex(&format!("n{s}")), preds[p], &ex(&format!("n{o}"))));
         }
         assert_parity("sssom_random_mappings", &d);
+        assert_closed_under_exact_chaining(&d);
     }
 }
 
