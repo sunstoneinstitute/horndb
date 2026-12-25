@@ -495,11 +495,12 @@ impl Default for Simd {
     }
 }
 
-/// Which closure backend `serve --materialize` runs the transitive- and
-/// equivalence-shaped OWL 2 RL rules (`scm-sco`, `scm-spo`, `eq-sym`,
-/// `eq-trans`, `prp-trp`) through. Every other rule is compiled rule firing
-/// either way, so `graphblas` is already the hybrid split: GraphBLAS for the
-/// closure rules, compiled rules for the rest.
+/// Which closure backend `serve --materialize` and the named-graph views
+/// ([`Reasoning::enabled`]) run the transitive- and equivalence-shaped OWL 2 RL
+/// rules (`scm-sco`, `scm-spo`, `eq-sym`, `eq-trans`, `prp-trp`) and the SSSOM
+/// mapping chains (`sssom-t1-*`) through. Every other rule is compiled rule
+/// firing either way, so `graphblas` is already the hybrid split: GraphBLAS for
+/// the closure rules, compiled rules for the rest.
 ///
 /// A typed enum, so an unrecognized value is rejected by figment/serde with
 /// file+key attribution (SPEC-26 S1). `graphblas` additionally needs a
@@ -545,9 +546,9 @@ impl Default for Reload {
 }
 
 /// `[reasoning]` — OWL 2 RL reasoning settings: which closure backend
-/// `serve --materialize` uses (HDB-126), what the server does when
-/// materialization derives the `owl:Nothing` inconsistency marker
-/// (HDB-125), and the named-graph reasoning scope below.
+/// `serve --materialize` and the named-graph views use (HDB-126), what the
+/// server does when materialization derives the `owl:Nothing` inconsistency
+/// marker (HDB-125), and the named-graph reasoning scope below.
 ///
 /// Named-graph reasoning scope (SPEC-29 D9). Disabled by default. When
 /// enabled, a shared "spine" of vocabulary/identity graphs closes once and

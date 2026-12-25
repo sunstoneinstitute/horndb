@@ -27,7 +27,7 @@ use std::time::Instant;
 use horndb_config::{BuiltinSchema, Reasoning};
 use horndb_owlrl::Engine;
 
-use super::{ViewCatalog, ViewSource, SPINE_CLOSURE_GRAPH, VIEWS_GRAPH};
+use super::{closure_backend, ViewCatalog, ViewSource, SPINE_CLOSURE_GRAPH, VIEWS_GRAPH};
 use crate::exec::horn::{lexical_to_oxrdf, oxrdf_to_algebra, HornBackend};
 use crate::exec::{AlgebraQuad, Store};
 use crate::Result;
@@ -138,7 +138,8 @@ impl ViewManager {
             Vec::new()
         };
 
-        let mut engine = Engine::new();
+        // Every view forks this engine, so the views use the same backend.
+        let mut engine = Engine::with_backend(closure_backend(self.cfg.backend)?);
         engine
             .load_base(asserted.iter().cloned().chain(schemas))
             .map_err(|e| crate::SparqlError::Executor(format!("spine closure: {e}")))?;
@@ -168,6 +169,25 @@ impl ViewManager {
         Ok(())
     }
 
+    /// Fork the closed spine and extend the fork with a view's own triples.
+    fn close_view(&self, asserted: &BTreeSet<LexTriple>) -> Result<Engine> {
+        // Only `None` if `build_spine` was skipped, which `run_until_clean`
+        // does not do; fail loudly rather than silently derive without a spine.
+        let mut engine = self
+            .spine_engine
+            .as_ref()
+            .ok_or_else(|| {
+                crate::SparqlError::Executor(
+                    "derive_view before the spine template was built".into(),
+                )
+            })?
+            .fork();
+        engine
+            .extend(asserted.iter().cloned())
+            .map_err(|e| crate::SparqlError::Executor(format!("view closure: {e}")))?;
+        Ok(engine)
+    }
+
     /// Derive one view: fork the closed spine, extend with the view's own
     /// graph, and publish what that addition — and only that addition —
     /// derives.
@@ -179,20 +199,7 @@ impl ViewManager {
             .into_iter()
             .collect();
 
-        let mut engine = match &self.spine_engine {
-            Some(e) => e.fork(),
-            // Only reachable if `build_spine` was skipped, which
-            // `run_until_clean` does not do; fail loudly rather than
-            // silently derive without a spine.
-            None => {
-                return Err(crate::SparqlError::Executor(
-                    "derive_view before the spine template was built".into(),
-                ))
-            }
-        };
-        engine
-            .extend(asserted.iter().cloned())
-            .map_err(|e| crate::SparqlError::Executor(format!("view closure: {e}")))?;
+        let engine = self.close_view(&asserted)?;
 
         let materialized: BTreeSet<LexTriple> = engine
             .materialized_triples()
@@ -285,5 +292,94 @@ impl ViewManager {
             "derivation wrote outside {graph}: {touched:?}"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::algebra::Term;
+    use horndb_config::ReasoningBackend;
+    use horndb_owlrl::StringProofTree;
+
+    const BROAD: &str = "http://www.w3.org/2004/02/skos/core#broadMatch";
+    const SPINE: &str = "https://ex.org/scope/1";
+    const DATA: &str = "https://ex.org/data/1";
+
+    fn iri(local: &str) -> String {
+        format!("https://ex.org/{local}")
+    }
+
+    /// Spine `a broadMatch b broadMatch c`, one data graph `c broadMatch d`.
+    fn manager_and_store(backend: ReasoningBackend) -> (ViewManager, HornBackend) {
+        let cfg = Reasoning {
+            enabled: true,
+            backend,
+            spine: vec!["https://ex.org/scope/".to_string()],
+            ..Reasoning::default()
+        };
+        let mut store = HornBackend::new();
+        for (g, s, o) in [(SPINE, "a", "b"), (SPINE, "b", "c"), (DATA, "c", "d")] {
+            let quad: AlgebraQuad = (
+                Some(g.to_string()),
+                Term::Iri(iri(s)),
+                Term::Iri(BROAD.into()),
+                Term::Iri(iri(o)),
+            );
+            store.apply_quads(Vec::new(), vec![quad]).unwrap();
+        }
+        (ViewManager::new(&cfg), store)
+    }
+
+    /// How many premises the proof of a chained mapping cites. Both backends
+    /// derive the same triples, but only rule firing records premises for a
+    /// closure step: GraphBLAS leaves them empty. That makes the proof show
+    /// which backend ran.
+    fn chain_premises(engine: &Engine, s: &str, o: &str) -> usize {
+        match engine.proof(&iri(s), BROAD, &iri(o)) {
+            Some(StringProofTree::Derived {
+                rule_id, premises, ..
+            }) => {
+                assert_eq!(rule_id, "sssom-t1-broad");
+                premises.len()
+            }
+            other => panic!("{s} broadMatch {o} should be derived, got {other:?}"),
+        }
+    }
+
+    /// Premise counts of one chained mapping in the spine and one in the view.
+    fn spine_and_view_premises(backend: ReasoningBackend) -> (usize, usize) {
+        let (mut mgr, mut store) = manager_and_store(backend);
+        assert_eq!(mgr.run_until_clean(&mut store).unwrap(), 1);
+        let asserted = [(iri("c"), BROAD.to_string(), iri("d"))].into();
+        let view = mgr.close_view(&asserted).unwrap();
+        (
+            chain_premises(mgr.spine_engine.as_ref().unwrap(), "a", "c"),
+            chain_premises(&view, "b", "d"),
+        )
+    }
+
+    #[test]
+    fn views_close_with_rule_firing_when_configured() {
+        assert_eq!(
+            spine_and_view_premises(ReasoningBackend::RuleFiring),
+            (2, 2)
+        );
+    }
+
+    #[cfg(feature = "graphblas")]
+    #[test]
+    fn views_close_with_graphblas_when_configured() {
+        assert_eq!(spine_and_view_premises(ReasoningBackend::GraphBlas), (0, 0));
+    }
+
+    /// Without the feature the pass fails and names it, instead of deriving
+    /// with a backend the operator did not choose.
+    #[cfg(not(feature = "graphblas"))]
+    #[test]
+    fn views_reject_graphblas_without_the_feature() {
+        let (mut mgr, mut store) = manager_and_store(ReasoningBackend::GraphBlas);
+        let err = mgr.run_until_clean(&mut store).unwrap_err().to_string();
+        assert!(err.contains("`graphblas` feature"), "{err}");
     }
 }

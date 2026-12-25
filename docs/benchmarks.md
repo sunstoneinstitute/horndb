@@ -225,6 +225,30 @@ criteria. They are the floor each subsystem must hit before it's "done."
 | Spine edit → all views converged | linear in view count for P1 (P2 makes fan-out incremental) | hornbench (Ryzen 7 7700, 16 threads, Debian 6.12, rustc 1.90.0, 2026-09-03, commit `f24fe3a`): **0.554 s for 1,000 views (0.55 ms/view)** and **0.140 s for 250 views (0.56 ms/view)** — per-view cost flat across a 4× view count, so P1's fan-out is **linear as designed**. Cold derive of the same corpora: 0.575 s / 0.140 s. **GREEN for the P1 contract**; a 5,000-view ceiling run is still P2's (SPEC-29 acceptance 7) |
 | Steady-state memory, all views clean | one spine template, no per-view engine retained | hornbench (Ryzen 7 7700, 16 threads, Debian 6.12, rustc 1.90.0, 2026-09-03, commit `f24fe3a`): **whole-process RSS 24.9 MiB with all 1,000 views clean.** Divided by view count that is **25.5 KiB/view — an upper bound on a per-view share, not the incremental cost of adding a view**: the figure includes the process, the base store and the one spine template, and the bench does not run a second view count to separate the constant from the slope. Read as a ceiling it still settles the design question — 1,000 views fit in 25 MiB total, where 1,000 retained per-view `Engine`s could not, so only the spine template is held. **GREEN** |
 
+**Closing a spine of SSSOM mapping scopes (HDB-364).** Time until the spine is
+closed, with each scope in its own named graph: 100 concepts and 22 mappings
+(10 `exactMatch`, 6 `broadMatch`, 6 `narrowMatch`) per scope. "Little overlap"
+points every mapping at a random concept of another scope. "Shared concepts"
+points one mapping in ten at a small set of popular concepts, one per ten scopes.
+
+| Scopes | Shape | Derived triples | Before (rule firing) | After, `rule-firing` (default) | Backend change only, `graphblas` | After, `graphblas` |
+|---|---|---|---|---|---|---|
+| 45 | little overlap | 5,068 | 0.031 s | 0.020 s | 0.017 s | 0.012 s |
+| 400 | little overlap | 43,534 | 1.560 s | 0.883 s | 0.580 s | 0.126 s |
+| 1,000 | little overlap | 107,840 | 9.512 s | 5.159 s | 3.260 s | **0.404 s** |
+| 45 | shared concepts | 9,274 | 0.069 s | 0.042 s | 0.039 s | 0.018 s |
+| 400 | shared concepts | 84,958 | 5.012 s | 2.923 s | 1.927 s | 0.220 s |
+| 1,000 | shared concepts | 263,798 | 43.016 s | 24.757 s | 16.478 s | **0.806 s** |
+
+hornbench (Ryzen 7 7700, Debian kernel 6.12.113, rustc 1.95.0, 2026-12-25, host
+otherwise idle), `crates/sparql/benches/sssom_spine.rs`, median of 5. "Before"
+is commit `4fc719c1` with only the bench added; it ignores `[reasoning].backend`
+for named graphs. "After" is the HDB-364 change. "Backend change only" is the same
+change without the grouped firing of the broad/narrow chain rules. Both were
+built from source snapshots taken before the change was committed. The committed
+code differs from the snapshots only in comments, notes, tests and docs. The closure hash is the same in every column. The rest of the default backend's
+time is mostly the nested-loop chain closure in `RuleFiringBackend`.
+
 ### SPEC-12 — SIMD acceleration layer (`horndb-simd`)
 
 | Metric | Target | Baseline |
@@ -3612,6 +3636,10 @@ bzip2 -dc infobox_properties_en.ttl.bz2 | /tmp/cts --name dbpedia - > dbp.json 2
 
 # SPEC-28 S2 storage — graph-scoped access paths (also prints B/quad to stderr)
 cargo bench -p horndb-storage --bench graph_scan
+
+# HDB-364 — time to close a spine of SSSOM mapping scopes
+SSSOM_SPINE_BACKEND=graphblas \
+    cargo bench -p horndb-sparql --features graphblas --bench sssom_spine
 
 # SPEC-05 closure — transitive, sameAs, incremental, valued, crosswalk
 cargo bench -p horndb-closure --bench transitive

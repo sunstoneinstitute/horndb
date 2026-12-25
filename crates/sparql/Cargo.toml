@@ -142,6 +142,12 @@ name = "view_derivation"
 harness = false
 required-features = ["reasoner"]
 
+# HDB-364: time to close a spine of SSSOM mapping scopes.
+[[bench]]
+name = "sssom_spine"
+harness = false
+required-features = ["reasoner"]
+
 # cargo-machete matches package names in source; `md-5` is imported as `md5`.
 [package.metadata.cargo-machete]
 ignored = ["md-5"]
