@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added: named graphs work end to end: `GRAPH`, `FROM`/`FROM NAMED`, named-graph updates, and N-Quads/TriG files with `--data`.
+- Added: reasoning over named graphs. Shared vocabulary graphs are closed once, and each data graph gets its own inferred graph that follows writes.
+- Added: Graph Store Protocol at `/graphs` (GET, PUT, POST, DELETE).
+- Added: a durable store with `[server].data_dir`: write-ahead log, checkpoints and crash recovery.
+- Added: `[reasoning].backend = "graphblas"` picks the faster closure for `serve --materialize`.
+- Added: `[reasoning].builtin_schemas = ["skos-core"]` loads the SKOS hierarchy rules without a file.
+- Added: `MINUS`, `EXISTS`/`NOT EXISTS` inside any expression, and the missing SPARQL 1.1 built-in functions.
+- Added: limits on query time, memory, rows, concurrency and body size. Time, memory and rows can also be set per request.
+- Added: config files are reloaded while the server runs.
+- Added: `/healthz` and `/readyz`, graceful shutdown, and request ids in the log.
+- Added: `serve --materialize` reports an inconsistent ontology instead of serving it silently.
+- Added: Linux binaries (x86-64 and ARM) on the GitHub release.
+- Changed: SKOS mappings now work in both directions, and OWL class axioms no longer create mappings on their own.
+- Changed: the OWL 2 RL entailment regime is advertised with its registered W3C IRI plus the RL profile.
+- Improved: joins are planned by cost, and grouping, sorting with a limit, bulk loads and small updates are faster.
+- Improved: a slow client no longer blocks updates or other queries.
+- Fixed: an update request that fails partway now leaves the store unchanged.
+- Fixed: numeric types, language tags and datatypes follow SPARQL 1.1 in functions and aggregates.
+- Fixed: blank nodes with the same label in different files are no longer merged.
+
 ## [0.6.0] - 2026-07-25
 
 - Added: layered operator config — defaults < config.toml < config.d/*.toml < HORNDB_ env < CLI flags, with unit-aware values like "2GiB" and "30s".
