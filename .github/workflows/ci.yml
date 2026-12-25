@@ -227,8 +227,10 @@ jobs:
       - name: unit + integration tests
         run: cargo nextest run --profile ci --workspace
 
-      - name: sparql tests (server feature)
-        run: cargo nextest run --profile ci -p horndb-sparql --features server
+      # The workspace run above covers `backend = "graphblas"` being rejected;
+      # this one covers it being used.
+      - name: sparql tests (server + graphblas features)
+        run: cargo nextest run --profile ci -p horndb-sparql --features server,graphblas
 
       - name: ml tests (server feature)
         run: cargo nextest run --profile ci -p horndb-ml --features server

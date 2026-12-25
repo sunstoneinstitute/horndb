@@ -115,8 +115,8 @@ pub struct PhaseLabel {
     pub phase: Phase,
 }
 
-// Which closure backend `serve --materialize` ran the transitive/equivalence
-// rules through. Values match the `[reasoning].backend` config strings verbatim
+// Which closure backend `serve --materialize` and the named-graph views run
+// the transitive/equivalence rules through. Values match the `[reasoning].backend` config strings verbatim
 // so an operator can grep for exactly what they configured.
 label_value_enum!(ReasoningBackend {
     RuleFiring => "rule-firing",

@@ -50,7 +50,8 @@ pub mod derive;
 pub use catalog::{ViewCatalog, ViewState};
 pub use derive::ViewManager;
 
-use horndb_config::{Reasoning, ViewOutput, ViewSelect};
+use horndb_config::{Reasoning, ReasoningBackend, ViewOutput, ViewSelect};
+use horndb_owlrl::BackendChoice;
 
 use crate::exec::scope::RESERVED_GRAPH_PREFIX;
 
@@ -77,6 +78,26 @@ const DEFAULT_SOURCE_SEGMENT: &str = "default";
 /// never contain a `/` (it is not in the unreserved set), so no named source
 /// can collide with [`DEFAULT_SOURCE_SEGMENT`] however it is spelled.
 const NAMED_SOURCE_SEGMENT: &str = "g/";
+
+/// Map `[reasoning].backend` onto the `horndb-owlrl` closure backend. The one
+/// mapping both `serve --materialize` and the named-graph views go through.
+///
+/// `graphblas` only exists in a build with the `graphblas` feature, which
+/// links SuiteSparse:GraphBLAS. Selecting it otherwise is an error that names
+/// the feature, never a silent fall back to rule firing.
+pub fn closure_backend(configured: ReasoningBackend) -> crate::Result<BackendChoice> {
+    match configured {
+        ReasoningBackend::RuleFiring => Ok(BackendChoice::RuleFiring),
+        #[cfg(feature = "graphblas")]
+        ReasoningBackend::GraphBlas => Ok(BackendChoice::GraphBlas),
+        #[cfg(not(feature = "graphblas"))]
+        ReasoningBackend::GraphBlas => Err(crate::SparqlError::Executor(
+            "[reasoning].backend = \"graphblas\" requires a build with the `graphblas` feature \
+             (cargo build -p horndb-sparql --features graphblas)"
+                .into(),
+        )),
+    }
+}
 
 /// The source graph one reasoning view reasons over, on top of the spine.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

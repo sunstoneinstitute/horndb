@@ -346,20 +346,11 @@ async fn main() -> Result<()> {
     // work, not async), then swap the populated store in and flip `ready` —
     // the "real signal" HDB-124 asks for, set once, at the end of the load.
     let materialize = cli.materialize;
-    let on_inconsistency = cfg.reasoning.on_inconsistency;
-    let reasoning_backend = cfg.reasoning.backend;
-    #[cfg(feature = "reasoner")]
     let reasoning = cfg.reasoning.clone();
     let shutdown_store = Arc::clone(&store);
     let checkpoint_ready = Arc::clone(&ready);
     tokio::task::spawn_blocking(move || {
-        match run_load(
-            backend,
-            materialize,
-            &files,
-            reasoning_backend,
-            on_inconsistency,
-        ) {
+        match run_load(backend, materialize, &files, &reasoning) {
             Ok((mut loaded_store, total)) => {
                 loaded_store.set_max_snapshot_memory(max_snapshot_memory);
                 *store.write() = loaded_store;
@@ -545,32 +536,38 @@ async fn wait_for_shutdown_signal() {
 /// so the parse/materialize/load sequencing stays unit-testable in
 /// isolation from the HTTP boot sequence.
 ///
-/// `reasoning_backend` (`[reasoning].backend`) and `on_inconsistency`
-/// (`[reasoning].on_inconsistency`) are read from the config in `main` and
-/// passed down because this runs off the main thread. Under `reject-startup`
-/// the error returned here is fatal in the caller — the socket is already
-/// bound by then (HDB-124), so the process exits rather than never binding.
+/// `reasoning` is the `[reasoning]` config section, passed down because this
+/// runs off the main thread. Under `reject-startup` the error returned here is
+/// fatal in the caller — the socket is already bound by then (HDB-124), so the
+/// process exits rather than never binding.
 fn run_load(
     mut store: HornBackend,
     materialize: bool,
     files: &[PathBuf],
-    reasoning_backend: horndb_config::ReasoningBackend,
-    on_inconsistency: OnInconsistency,
+    reasoning: &horndb_config::Reasoning,
 ) -> Result<(HornBackend, u64)> {
     let total;
+
+    // Resolve `[reasoning].backend` before parsing anything: an unbuildable
+    // choice is startup-fatal, not a surprise after a long load. It applies to
+    // `--materialize` and to the named-graph views.
+    #[cfg(feature = "reasoner")]
+    let closure = if materialize || reasoning.enabled {
+        let (closure, backend_label) = resolve_reasoning_backend(reasoning.backend)?;
+        eprintln!("serve: reasoning backend — {}", backend_label.as_str());
+        horndb_metrics::metrics()
+            .owlrl
+            .record_backend(backend_label);
+        Some(closure)
+    } else {
+        None
+    };
+    #[cfg(not(feature = "reasoner"))]
+    let _ = reasoning;
 
     if materialize {
         #[cfg(feature = "reasoner")]
         {
-            // Resolve `[reasoning].backend` before parsing anything: an
-            // unbuildable choice is startup-fatal, not a surprise after a long
-            // load.
-            let (closure, backend_label) = resolve_reasoning_backend(reasoning_backend)?;
-            eprintln!("serve: reasoning backend — {}", backend_label.as_str());
-            horndb_metrics::metrics()
-                .owlrl
-                .record_backend(backend_label);
-
             // Parse all files into an oxrdf::Dataset, then run the OWL 2 RL
             // closure before loading into the served store.
             let mut dataset = oxrdf::Dataset::default();
@@ -582,9 +579,12 @@ fn run_load(
                     .with_context(|| format!("loading {}", f.display()))?;
                 eprintln!("serve: parsed {n} triples from {}", f.display());
             }
-            let stats =
-                horndb_sparql::exec::horn::load_with_reasoning(&mut store, &dataset, closure)
-                    .context("OWL 2 RL materialization")?;
+            let stats = horndb_sparql::exec::horn::load_with_reasoning(
+                &mut store,
+                &dataset,
+                closure.expect("resolved above when materializing"),
+            )
+            .context("OWL 2 RL materialization")?;
             // Record the whole parse+materialize+load span as ONE observation
             // (no per-file double-count). Note: this branch's
             // `load_duration_seconds` sample is per-batch, whereas the
@@ -601,17 +601,14 @@ fn run_load(
                 "serve: materialized closure — {} asserted, {} total loaded",
                 stats.asserted, stats.loaded
             );
-            apply_inconsistency_policy(on_inconsistency, &stats.inconsistent)?;
+            apply_inconsistency_policy(reasoning.on_inconsistency, &stats.inconsistent)?;
             total = stats.loaded;
         }
         #[cfg(not(feature = "reasoner"))]
         {
-            let _ = reasoning_backend;
             anyhow::bail!("--materialize requires the `reasoner` feature");
         }
     } else {
-        // No closure without --materialize: neither reasoning key applies.
-        let _ = (reasoning_backend, on_inconsistency);
         let mut loaded: u64 = 0;
         for f in files {
             // One `load_duration_seconds`/`load_bytes` observation per file
@@ -677,16 +674,12 @@ fn apply_inconsistency_policy(policy: OnInconsistency, witnesses: &[String]) -> 
     }
 }
 
-/// Map `[reasoning].backend` onto the `horndb-owlrl` closure backend and its
-/// metrics label. Which backend closes the transitive/equivalence rules is the
-/// only difference — every other OWL 2 RL rule is compiled rule firing either
-/// way, so `graphblas` *is* the hybrid split (GraphBLAS closure + compiled
-/// rules), and the two produce the same triple set
-/// (`crates/owlrl/tests/closure_backend_differential.rs`).
-///
-/// `graphblas` only exists in a binary built with the `graphblas` feature,
-/// which links SuiteSparse:GraphBLAS. Selecting it otherwise is startup-fatal
-/// and names the feature rather than silently falling back to the slow path.
+/// Resolve `[reasoning].backend` ([`horndb_sparql::reasoning::closure_backend`])
+/// and pair it with its metrics label. Which backend closes the
+/// transitive/equivalence rules is the only difference — every other OWL 2 RL
+/// rule is compiled rule firing either way, so `graphblas` *is* the hybrid
+/// split (GraphBLAS closure + compiled rules), and the two produce the same
+/// triple set (`crates/owlrl/tests/closure_backend_differential.rs`).
 #[cfg(feature = "reasoner")]
 fn resolve_reasoning_backend(
     configured: horndb_config::ReasoningBackend,
@@ -696,16 +689,14 @@ fn resolve_reasoning_backend(
 )> {
     use horndb_config::ReasoningBackend as Cfg;
     use horndb_metrics::labels::ReasoningBackend as Label;
-    Ok(match configured {
-        Cfg::RuleFiring => (horndb_owlrl::BackendChoice::RuleFiring, Label::RuleFiring),
-        #[cfg(feature = "graphblas")]
-        Cfg::GraphBlas => (horndb_owlrl::BackendChoice::GraphBlas, Label::GraphBlas),
-        #[cfg(not(feature = "graphblas"))]
-        Cfg::GraphBlas => anyhow::bail!(
-            "[reasoning].backend = \"graphblas\" requires a build with the `graphblas` feature \
-             (cargo build -p horndb-sparql --features graphblas)"
-        ),
-    })
+    let label = match configured {
+        Cfg::RuleFiring => Label::RuleFiring,
+        Cfg::GraphBlas => Label::GraphBlas,
+    };
+    Ok((
+        horndb_sparql::reasoning::closure_backend(configured)?,
+        label,
+    ))
 }
 
 /// SPEC-30 §S6: the applied-position slot's startup-observability gauges.
